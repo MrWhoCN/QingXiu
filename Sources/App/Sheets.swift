@@ -51,5 +51,9 @@ struct KeysSheet: View { @Environment(\.dismiss) var dismiss
 }
 struct SettingsView: View { @Bindable var m: AppModel; @AppStorage("look") private var look = "auto"; @AppStorage("backdrop") private var back = "auto"; @AppStorage("openAfter") private var open = true
     var body: some View { Form { Section("外观") { Picker("界面", selection: $look) { Text("跟随系统").tag("auto"); Text("浅色").tag("light"); Text("深色").tag("dark") }.pickerStyle(.segmented); Picker("照片背景", selection: $back) { Text("自动").tag("auto"); Text("黑").tag("black"); Text("中灰").tag("gray"); Text("白").tag("white") }.pickerStyle(.segmented).onChange(of: back) { m.canvas?.redraw() }; Text("判断颜色和明暗时，中灰背景最准确。").font(.caption).foregroundStyle(.secondary) }
-        Section("使用") { Picker("默认模式", selection: $m.pro) { Text("简洁").tag(false); Text("专业").tag(true) }.pickerStyle(.segmented); Toggle("导出后在访达中打开", isOn: $open); Button("重新查看欢迎页") { m.showWelcome = true } } }.formStyle(.grouped).frame(width: 440).fixedSize() }
+        Section("使用") { Picker("默认模式", selection: $m.pro) { Text("简洁").tag(false); Text("专业").tag(true) }.pickerStyle(.segmented); Toggle("导出后在访达中打开", isOn: $open); Button("重新查看欢迎页") { m.showWelcome = true } }
+        #if QXAI
+        AISettings()
+        #endif
+        }.formStyle(.grouped).frame(width: 440).fixedSize() }
 }

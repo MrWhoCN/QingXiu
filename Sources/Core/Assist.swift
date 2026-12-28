@@ -28,12 +28,14 @@ extension Engine {
 public struct Suggestion: Identifiable, Equatable, Sendable {
     public var id: String, icon: String, title: String, why: String, action: String
     public var set: [P: Double] = [:], style: LightStyle? = nil, angle: Double? = nil, dust: [Stroke] = []
+    public var was: [P: Double] = [:] // 建立在已有数值上的建议：记住原来的值，撤回时还原
     /// 这条建议是否已经生效
     public func applied(_ e: Edit) -> Bool { if let d = dust.first?.pts.first { return e.heals.contains { d.x >= $0.rect[0] && d.x <= $0.rect[0] + $0.rect[2] && d.y >= $0.rect[1] && d.y <= $0.rect[1] + $0.rect[3] } }; if let a = angle { return abs(e.crop.angle - a) < 0.05 }; if set.isEmpty { return false }
+        if !was.isEmpty { return set.allSatisfy { k, v in abs(e[k] - v) < (k == .exposure ? 0.03 : 1) } }
         // 数值到位就算处理过，不要求完全相同（一键精修会按自己的判断给出相近的力度）
         if style != nil { return e.lightStyle != nil && e[.lightAmt] + e[.lightLift] > 0 }; return set.allSatisfy { k, v in v == 0 || k == .sunX || e[k] / v > 0.55 } }
     public func apply(_ e: inout Edit) { for (k, v) in set { e[k] = v }; if let s = style { e.lightStyle = s }; if let a = angle { e.crop.angle = a } }
-    public func revert(_ e: inout Edit) { if let d = dust.first?.pts.first { e.heals.removeAll { d.x >= $0.rect[0] && d.x <= $0.rect[0] + $0.rect[2] && d.y >= $0.rect[1] && d.y <= $0.rect[1] + $0.rect[3] } }; for k in set.keys { e[k] = k.spec.def }; if style != nil { e.lightStyle = nil }; if angle != nil { e.crop.angle = 0 } }
+    public func revert(_ e: inout Edit) { if let d = dust.first?.pts.first { e.heals.removeAll { d.x >= $0.rect[0] && d.x <= $0.rect[0] + $0.rect[2] && d.y >= $0.rect[1] && d.y <= $0.rect[1] + $0.rect[3] } }; for k in set.keys { e[k] = was[k] ?? k.spec.def }; if style != nil { e.lightStyle = nil }; if angle != nil { e.crop.angle = 0 } }
 }
 
 extension Engine {

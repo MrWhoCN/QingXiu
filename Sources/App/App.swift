@@ -54,7 +54,11 @@ final class Del: NSObject, NSApplicationDelegate { nonisolated(unsafe) static va
     func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { MainActor.assumeIsolated { guard let j = Del.m?.job, !j.isEmpty, j != "导入" else { return .terminateNow }
         let a = NSAlert(); a.messageText = "正在\(j)，还没有完成"; a.informativeText = "现在退出，没做完的部分会丢掉。已经导出的照片不受影响。"; a.addButton(withTitle: "继续等待"); a.addButton(withTitle: "仍然退出"); return a.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow } }
     func applicationDidBecomeActive(_ n: Notification) { MainActor.assumeIsolated { if Del.m?.unreadable.isEmpty == false { Del.m?.unreadable = [] } } } // 可能刚接上硬盘，重新读一次缩略图
-    func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { Del.m?.saveNow(wait: true) } }
+    func applicationWillTerminate(_ n: Notification) {
+        #if QXAI
+        AIBridge.quit()
+        #endif
+        MainActor.assumeIsolated { Del.m?.saveNow(wait: true) } }
     func application(_ a: NSApplication, open u: [URL]) { MainActor.assumeIsolated { Del.m?.add(u) } }
 }
 
@@ -71,6 +75,9 @@ struct Root: View { @Bindable var m: AppModel; @State private var drop = false
         .navigationTitle(m.item?.name ?? "轻修").navigationSubtitle(m.item.map(Self.info) ?? "")
         .dropDestination(for: URL.self) { u, _ in m.add(u); return true } isTargeted: { h in animate(Motion.snappy) { drop = h } }
         .sheet(isPresented: $m.showExport) { ExportSheet(m: m) }.sheet(isPresented: $m.showSync) { SyncSheet(m: m) }.sheet(isPresented: $m.showWelcome) { WelcomeSheet(m: m) }.sheet(isPresented: $m.showMerge) { MergeSheet(m: m) }.sheet(isPresented: $m.showKeys) { KeysSheet() }
+        #if QXAI
+        .modifier(AISheets(m: m))
+        #endif
         .onAppear { m.layout() }.onChange(of: m.items.isEmpty) { m.layout() }
     }
     static func info(_ i: Item) -> String { let t = i.meta; return [t.camera.replacingOccurrences(of: "Canon ", with: ""), t.focal > 0 ? "\(Int(t.focal))mm" : "", t.aperture > 0 ? "f/\(String(format: "%g", t.aperture))" : "", t.shutter > 0 ? (t.shutter < 1 ? "1/\(Int((1 / t.shutter).rounded()))s" : "\(t.shutter)s") : "", t.iso > 0 ? "ISO \(t.iso)" : ""].filter { !$0.isEmpty }.joined(separator: "　") }
@@ -121,6 +128,9 @@ struct Status: View { let m: AppModel
     var body: some View { VStack(spacing: 8) {
         if !m.job.isEmpty { HStack(spacing: 10) { if let p = m.progress { ProgressView(value: p).progressViewStyle(.circular).controlSize(.small) } else { ProgressView().controlSize(.small) }; Text(m.job + (m.progress.map { "　\(Int($0 * 100))%" } ?? "…")).font(.system(size: 12.5, weight: .medium)).monospacedDigit().contentTransition(.numericText()); if ["导出", "导入", "AI 选片"].contains(m.job) { Button("停止") { m.stopJob() }.buttonStyle(.plain).foregroundStyle(accent).font(.system(size: 12.5)) } }.padding(.horizontal, 16).frame(height: 36).glassCapsule().transition(.scale(scale: 0.7).combined(with: .opacity)) }
         if !m.busy.isEmpty { HStack(spacing: 9) { ProgressView().controlSize(.small); Text(m.busy + "…").font(.system(size: 12.5, weight: .medium)) }.padding(.horizontal, 16).frame(height: 36).glassCapsule().transition(.scale(scale: 0.7).combined(with: .opacity)) }
+        #if QXAI
+        AIStatus(m: m)
+        #endif
         if m.loading, m.busy.isEmpty { HStack(spacing: 9) { ProgressView().controlSize(.small); Text("正在打开照片…").font(.system(size: 12.5, weight: .medium)) }.padding(.horizontal, 16).frame(height: 36).glassCapsule().transition(.scale(scale: 0.7).combined(with: .opacity)) }
         if let p = m.peek, let n = (Store.builtin + m.presets).first(where: { $0.id == p.0 })?.name { Text("预览：\(n)").font(.system(size: 12.5, weight: .medium)).padding(.horizontal, 16).frame(height: 32).glassCapsule().transition(.opacity) }
         if let t = m.toast { HStack(spacing: 8) { Image(systemName: t.icon).foregroundStyle(t.icon.hasPrefix("excl") ? .orange : accent); Text(t.text).lineLimit(2); if t.undo { Button("撤销") { m.toastUndo() }.buttonStyle(.plain).foregroundStyle(accent).fontWeight(.semibold) } }.font(.system(size: 12.5)).padding(.horizontal, 16).padding(.vertical, 9).glassCapsule().transition(.scale(scale: 0.75, anchor: .top).combined(with: .opacity)).id(t.id) }

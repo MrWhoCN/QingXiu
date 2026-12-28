@@ -40,6 +40,9 @@ struct SimplePanel: View { let m: AppModel
         else if m.loadError != nil { EmptyView() }
         else if !m.tipsReady, m.item != nil { VStack(alignment: .leading, spacing: 7) { HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("正在看这张照片…").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary) }; ForEach(0..<3) { _ in HStack(spacing: 9) { Circle().fill(fill(0.07)).frame(width: 18, height: 18); VStack(alignment: .leading, spacing: 5) { Capsule().fill(fill(0.08)).frame(width: 84, height: 8); Capsule().fill(fill(0.05)).frame(width: 138, height: 7) }; Spacer() }.frame(height: 30) } }.padding(11).background(fill(0.04), in: .rect(cornerRadius: 14, style: .continuous)) } // 占位高度与建议卡片相当，加载完不会把下面的按钮推走
         else if m.item != nil { HStack(spacing: 7) { Image(systemName: "checkmark.seal").foregroundStyle(.green); Text("这张照片没有明显问题").font(.system(size: 12)).foregroundStyle(.secondary); Spacer() }.padding(11).background(fill(0.04), in: .rect(cornerRadius: 14, style: .continuous)) }
+        #if QXAI
+        AICard(m: m)
+        #endif
         step(2, "选个风格", m.active != nil && !smart)
         LookGrid(m: m, groups: [m.land ? "风景" : "调色", "我的"], cols: 3, plain: true); if m.active != nil, !smart { StrengthRow(m: m) }
         step(3, "按需微调", false)
@@ -53,9 +56,11 @@ struct SimplePanel: View { let m: AppModel
     }
     func step(_ n: Int, _ t: String, _ done: Bool) -> some View { HStack(spacing: 8) { ZStack { Circle().fill(done ? accent : fill(0.1)); if done { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white).transition(.scale) } else { Text("\(n)").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary) } }.frame(width: 20, height: 20); Text(t).font(.system(size: 14, weight: .semibold)); Spacer() }.padding(.top, n == 1 ? 2 : 10).padding(.horizontal, 2).animation(Motion.bouncy, value: done) }
 }
-struct TipRow: View { let m: AppModel; let t: Suggestion
-    var body: some View { let on = t.applied(m.edit); HStack(spacing: 9) { Image(systemName: t.icon).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18); VStack(alignment: .leading, spacing: 1) { Text(t.title).font(.system(size: 12.5, weight: .medium)); Text(t.why).font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }; Spacer(minLength: 4)
-        Button { animate { m.toggle(t) } } label: { HStack(spacing: 3) { if on { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).transition(.scale) }; Text(on ? "已处理" : t.action) }.font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 10).frame(height: 24).background(on ? AnyShapeStyle(accent) : AnyShapeStyle(fill(0.1)), in: .capsule).foregroundStyle(on ? .white : accent) }.buttonStyle(Press()).help(on ? "再点一下撤回" : t.why) } }
+struct TipRow: View { let m: AppModel; let t: Suggestion; var act: (() -> Void)? = nil; var note = "", look: (() -> Void)? = nil
+    var body: some View { let on = t.applied(m.edit); HStack(spacing: 9) { Image(systemName: t.icon).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18); VStack(alignment: .leading, spacing: 1) { Text(t.title).font(.system(size: 12.5, weight: .medium)); Text(t.why).font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !note.isEmpty { Text(note).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)).fixedSize(horizontal: false, vertical: true) }
+            if on, let look { Button("看变化", action: look).buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(accent).help("先显示调整前，再变成调整后") } }; Spacer(minLength: 4)
+        Button { animate { if let act { act() } else { m.toggle(t) } } } label: { HStack(spacing: 3) { if on { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).transition(.scale) }; Text(on ? "已处理" : t.action) }.font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 10).frame(height: 24).background(on ? AnyShapeStyle(accent) : AnyShapeStyle(fill(0.1)), in: .capsule).foregroundStyle(on ? .white : accent) }.buttonStyle(Press()).help(on ? "再点一下撤回" : t.why) } }
 }
 /// 应用预设后的整体强度
 struct StrengthRow: View { let m: AppModel
@@ -81,7 +86,12 @@ struct PlainCell: View { let m: AppModel; let h: Double
         Button { m.plainLook() } label: { VStack(spacing: 5) { ZStack { if let t, on { Color.clear.overlay(Image(decorative: t, scale: 1).resizable().scaledToFill()) } else { Rectangle().fill(fill(0.07)); Image(systemName: "circle.slash").font(.system(size: 20, weight: .light)).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity).frame(height: h).clipShape(.rect(cornerRadius: 11, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(on ? accent : fill(0.08), lineWidth: on ? 2.5 : 1)); Text("原色").font(.system(size: 11.5, weight: on ? .semibold : .regular)).foregroundStyle(on ? AnyShapeStyle(accent) : AnyShapeStyle(.primary)) }.contentShape(Rectangle()) }.buttonStyle(Press()).help("不加风格，保留照片本来的颜色").accessibilityLabel("原色").accessibilityAddTraits(on ? .isSelected : []) }
 }
 struct BgMenu: View { let m: AppModel
-    var body: some View { Section("证件照底色") { ForEach([("蓝底", UInt32(0x438EDB)), ("白底", 0xFFFFFF), ("红底", 0xD9001B)], id: \.0) { n, c in Button(n) { m.change("bgc", "换成\(n)") { $0.bgMode = .color; $0.bgColor = RGB(hex: c) } } } }; Button("透明（抠图）") { m.cutout() }; Button("换成图片…") { m.pickBg(.image) }; Button("只换天空…") { m.pickBg(.sky) }; if m.edit.bgMode != .none { Divider(); Button("还原背景") { m.change("bg0", "还原背景") { $0.bgMode = .none } } } }
+    @ViewBuilder var ai: some View {
+        #if QXAI
+        Button("AI 生成天空或背景…") { AIDesk.shared.openPaint(m) }
+        #endif
+    }
+    var body: some View { Section("证件照底色") { ForEach([("蓝底", UInt32(0x438EDB)), ("白底", 0xFFFFFF), ("红底", 0xD9001B)], id: \.0) { n, c in Button(n) { m.change("bgc", "换成\(n)") { $0.bgMode = .color; $0.bgColor = RGB(hex: c) } } } }; Button("透明（抠图）") { m.cutout() }; Button("换成图片…") { m.pickBg(.image) }; Button("只换天空…") { m.pickBg(.sky) }; ai; if m.edit.bgMode != .none { Divider(); Button("还原背景") { m.change("bg0", "还原背景") { $0.bgMode = .none } } } }
 }
 struct SegmenterNotice: View { let m: AppModel
     var body: some View { switch m.segState {

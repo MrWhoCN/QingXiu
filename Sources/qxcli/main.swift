@@ -186,5 +186,14 @@ case "mem": // mem 照片 ：逐步看显存和内存
     func show(_ n: String) { var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }; print(String(format: "%@ 显存 %.1f GB 内存 %.1f GB", n, Double(GPU.device.currentAllocatedSize) / 1e9, Double(i.phys_footprint) / 1e9)) }
     show("开始"); let u = URL(fileURLWithPath: a[2]); let src = try Source(u); show("读取"); let an = autoreleasepool { Analysis.run(src) }; show("识别"); _ = an; Thread.sleep(forTimeInterval: 1); show("歇1秒"); GPU.ctx.clearCaches(); GPU.rawCtx.clearCaches(); show("清缓存"); Thread.sleep(forTimeInterval: 4); show("再歇4秒")
     let ph = try Photo(u, analysis: an), en = Engine(ph); var e = Edit(); e[.exposure] = 0.2; autoreleasepool { _ = GPU.bake(en.render(e, scale: 1, cache: false), CGRect(origin: .zero, size: src.size)) }; show("解码全尺寸"); GPU.ctx.clearCaches(); show("清缓存"); for k in 1...6 { Thread.sleep(forTimeInterval: 2); show("歇 \(k * 2) 秒") }
+#if QXAI
+case "ai": // ai chatgpt|claude 照片 [想要的感觉] ｜ ai sky|background 照片 输出目录 [描述] ｜ ai send 照片 输出目录：看看实际会发出去的图
+    let en = Engine(try Photo(URL(fileURLWithPath: a[3]))), t = Date(); do { switch a[2] {
+        case "diff": let base = parse(a[4].split(separator: ",").map(String.init)); for x in a[5...] { var e = base; for kv in x.split(separator: ",") { let q = kv.split(separator: "="); e[P(rawValue: String(q[0]))!] = Double(q[1])! }; let v = AIBridge.seen(en, base, e); let c = AIBridge.seen(en, base, e, face: true); print(String(format: "整幅 %5.2f  局部 %5.2f  分 %.2f ｜ 看脸 %5.2f %5.2f  分 %.2f", v.all, v.top, v.score, c.all, c.top, c.near), x) }
+        case "send": for (n, h) in [("看照片", false), ("生成背景", true)] { try AIBridge.preview(en, hide: h).write(to: URL(fileURLWithPath: a[4]).appendingPathComponent(n + ".jpg")) }
+        case "sky", "background": print(try AIBridge.paint(a[2] == "sky" ? .sky : .background, en, Edit(), wish: a.count > 5 ? a[5] : "", to: URL(fileURLWithPath: a[4])) { false }.path)
+        default: let r = try AIBridge.advise(a[2] == "claude" ? .claude : .chatgpt, en, Edit(), wish: a.count > 4 ? a[4] : "", help: [:]) { false }; print(r.summary); for s in r.tips { print("・", s.title, "｜", s.why, "｜", s.set.map { "\($0.key.spec.title) \($0.value)" }.sorted().joined(separator: "，")) }; if a.count > 5 { var e = Edit(); r.tips.forEach { $0.apply(&e) }; save(en.render(e, scale: min(1, 1000 / max(en.photo.src.size.width, en.photo.src.size.height)), cache: false), a[5]) } } } catch { print("失败：", error.localizedDescription) }; print(String(format: "%.0f 秒", -t.timeIntervalSinceNow))
+case "aistate": for k in AIKind.allCases { print(k.rawValue, AIBridge.problem(k)?.localizedDescription ?? "可以用") }
+#endif
 default: print("qxcli analyze|render|grid|synth|bench")
 }

@@ -16,6 +16,9 @@ import Core
         let env = ProcessInfo.processInfo.environment, files = (env["QX_FILES"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0)) }; beat(); await nap(1); _ = stall()
         m.add(files); var t = await wait(20) { m.items.count == files.count && m.job.isEmpty }; ok("导入文件", m.items.count == files.count, "\(m.items.count) 张 \(String(format: "%.1f", t)) 秒")
         t = await wait(20) { m.engine != nil }; ok("打开第一张", m.engine != nil, String(format: "%.1f 秒", t)); await nap(1)
+        #if QXAI
+        if env["QX_AI"] != nil { await ai(m, env); print(bad == 0 ? "全部通过" : "有 \(bad) 项失败"); fflush(stdout); exit(bad == 0 ? 0 : 1) }
+        #endif
         // 快速翻看
         let v = m.visible; for _ in 0..<v.count { m.step(1); await nap(0.06) }; let last = v.last!.id; t = await wait(40) { m.engine != nil && m.cur == last }; ok("快速翻到最后一张", m.cur == last && m.engine != nil && t < 9, String(format: "松手后 %.1f 秒打开", t))
         // 预先打开下一张
@@ -74,6 +77,31 @@ import Core
         m.saveNow(wait: true); let back = Store.loadItems(); ok("存档完整", back.count == m.items.count && back.first?.edit == m.items.first?.edit, "\(back.count) 张")
         print("内存", String(format: "%.0f MB", mem())); print(bad == 0 ? "全部通过" : "有 \(bad) 项失败"); fflush(stdout); exit(bad == 0 ? 0 : 1)
     }
+    #if QXAI
+    /// AI 顾问。QX_AI=fake 时用假客户端模拟各种情况，real 时各真实调用一次
+    static func ai(_ m: AppModel, _ env: [String: String]) async { let d = AIDesk.shared, real = env["QX_AI"] == "real", a = m.items.first { $0.name.hasSuffix(".CR3") }!.id, b = m.items.first { $0.id != a }!.id // a 是风景，b 是人像
+        func edit(_ i: UUID) -> Edit { m.items.first { $0.id == i }!.edit }
+        func open(_ i: UUID) async { m.select(i); _ = await wait(20) { m.engine != nil }; await nap(0.3) }; func done(_ l: Double = 12) async -> Double { await nap(0.2); return await wait(l) { d.running == nil } }
+        d.on = false; d.look(m); ok("没开启时先询问，不会发送", d.showAsk && d.running == nil); d.answer(false); await nap(0.6); ok("不同意就不发送", !d.on && d.running == nil && d.advice.isEmpty)
+        d.kind = .claude; await open(a); d.look(m); d.answer(true); await nap(0.7); ok("同意后接着做", d.on && d.running != nil); var t = await done(120); print("用时", Int(t))
+        func shot(_ n: String) { print("截图", n); fflush(stdout) }
+        if real {
+            ok("Claude 给出建议", !(d.advice[a]?.tips.isEmpty ?? true), d.failed[a] ?? d.advice[a]!.summary); let e = m.edit; d.all(m, a); ok("全部采用", m.edit != e); await nap(1); d.all(m, a); ok("全部撤回", m.edit == e); await open(b); d.kind = .chatgpt; d.look(m); t = await done(150); ok("ChatGPT 给出建议", !(d.advice[b]?.tips.isEmpty ?? true), d.failed[b] ?? d.advice[b]!.summary)
+            await open(a); d.scene = .sky; d.scenery = "傍晚，柔和的暖色晚霞"; d.paint(m); t = await done(300); ok("生成天空并用上", m.edit.bgMode == .sky && m.edit.missing == nil, "\(Int(t)) 秒 " + (d.failed[a] ?? "")); d.all(m, a); d.kind = .claude; await nap(1); shot("好了"); await nap(Double(env["QX_AIHOLD"] ?? "0")!); return }
+        let mode = URL(fileURLWithPath: env["QX_AIBIN"]!).appendingPathComponent("mode"); func set(_ s: String) { try! s.write(to: mode, atomically: true, encoding: .utf8) }
+        let e0 = m.edit; ok("给出建议", d.advice[a]?.tips.count == 2, d.failed[a] ?? ""); ok("看完不改照片", m.edit == e0); m.change("exposure") { $0[.exposure] = 0.1 }; let e1 = m.edit; d.toggle(m, a, 0); let g0 = m.gen; func has(_ i: Int) -> Bool { let t = d.advice[a]!.tips[i]; return t.set.allSatisfy { m.edit[$0.key] == $0.value } }; ok("采用一条", has(0) && m.edit != e1); _ = await wait(6) { m.shown >= g0 }; let v0 = AIBridge.seen(m.engine!, e1, m.edit).score; ok("采用后一眼看得出", v0 > 0.8, String(format: "%.2f 分 ", v0) + AIDesk.note(d.advice[a]!.tips[0], m.edit)); d.play(m, a, 0); await nap(0.4); ok("看变化：先显示调整前", d.showing == "调整前" && m.peek?.1 == e1); await nap(1.6); ok("再显示调整后", d.showing == "调整后" && m.peek == nil); await nap(1.8); ok("播完收起", d.showing.isEmpty); d.toggle(m, a, 0); ok("撤回到采用前，不是分析前", m.edit == e1); d.all(m, a); ok("全部采用", has(0) && has(1)); m.undoOne(); ok("一次撤销", m.edit == e1); d.toggle(m, a, 1); d.all(m, a); d.all(m, a); ok("先采用一条再全部采用、全部撤回", m.edit == e1); m.undoOne(); m.undoOne(); d.toggle(m, a, 1); ok("回到原状", m.edit == e1, "\(m.edit[.temp])")
+        set("wild"); d.look(m); _ = await done(); let w = d.advice[a]!; ok("乱来的数值被收回", w.tips.count == 1 && w.tips[0].set[.exposure]! <= 1.2 && w.tips[0].set[.saturation] == -30 && w.tips[0].set[.faceSlim] == nil, "\(w.tips.map(\.set))")
+        set("none"); d.look(m); _ = await done(); ok("没有建议", d.advice[a]!.tips.isEmpty)
+        for (k, x) in [("limit", "额度"), ("out", "登录"), ("junk", "没有得到"), ("empty", "没有得到")] { set(k); d.look(m); _ = await done(); ok("出错说明 \(k)", d.failed[a]?.contains(x) == true, d.failed[a] ?? "没有") }
+        for k in ["slow", "stubborn"] { set(k); d.look(m); await nap(0.8); d.stop(); t = await done(8); ok("停止 \(k)", d.running == nil && d.failed[a] == nil && t < 5, String(format: "%.1f 秒", t)) }
+        set("good"); d.look(m); await nap(0.3); await open(b); _ = await done(); ok("看的时候换照片，建议不串", d.advice[b] == nil && d.advice[a]?.tips.count == 2, "\(d.advice[a]?.tips.count ?? -1) \(d.failed[a] ?? "")")
+        _ = stall(); d.look(m); _ = await done(); ok("看照片时界面不卡", stall() < 0.2); await open(a); d.scene = .sky; let e2 = m.edit; d.paint(m); _ = await done(20); ok("生成天空", m.edit.bgMode == .sky && m.edit.missing == nil && d.made.count == 1, d.failed[a] ?? ""); m.undoOne(); ok("撤销天空", m.edit == e2); d.paint(m); await nap(0.4); let eb = edit(b); await open(b); _ = await done(20); ok("生成时换照片，不改错照片", m.edit == eb && edit(a) == e2 && d.made.count == 2)
+        await open(a); d.use(d.made[0], .sky, m); ok("用之前生成的", m.edit.bgMode == .sky); m.undoOne(); for (k, x) in [("none", "没有生成图片"), ("refuse", "AI 没有处理"), ("limit", "额度")] { set(k); d.paint(m); _ = await done(); ok("生图出错说明 \(k)", d.failed[a]?.contains(x) == true && m.edit == e2, d.failed[a] ?? "没有") }
+        d.scene = .background; set("good"); d.paint(m); _ = await done(); ok("没有人物时说明原因", d.failed[a]?.contains("人物") == true, d.failed[a] ?? "没有"); let e3 = m.edit; m.cutout(); ok("风景照不会抠成空白", m.edit == e3); await open(b); let e4 = m.edit; m.cutout(); ok("有人的照片能抠图", m.edit.bgMode == .clear); m.undoOne(); d.paint(m); _ = await done(20); ok("换人物背景", m.edit.bgMode == .image && d.failed[b] == nil, d.failed[b] ?? ""); m.undoOne(); ok("撤销背景", m.edit == e4); await open(a); d.check(); await nap(1.5); ok("检查登录", d.state.values.allSatisfy { $0.contains("可以使用") }, "\(d.state)"); set("out"); d.check(); await nap(1.5); ok("检查出没登录", d.state.values.allSatisfy { $0.contains("还没有登录") }, "\(d.state.values.first ?? "")")
+        set("slow"); d.look(m); await nap(0.5); d.on = false; _ = await done(5); ok("关掉开关就停止", d.running == nil); let tmp = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("qingxiu-ai-") } ?? []; ok("临时照片都清掉了", tmp.isEmpty, "\(tmp.count)")
+        d.showPaint = true; await nap(0.8); d.showPaint = false; await nap(0.5); m.pro = true; m.show(.background); await nap(0.4); m.show(.preset); await nap(0.4); ok("各界面能打开", true)
+    }
+    #endif
     static func mem() -> Double { var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }; return Double(i.phys_footprint) / 1e6 }
 }
 #endif

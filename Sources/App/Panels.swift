@@ -6,6 +6,9 @@ struct PresetPanel: View { let m: AppModel; @State private var name = ""; @State
     var body: some View { let smart = AppModel.isOne(m.active)
         HeroButton(title: smart ? "已处理" : m.land ? "一键风景" : "一键精修", icon: smart ? "checkmark" : "wand.and.stars", busy: m.busy.hasPrefix("正在分析")) { if smart { m.dropPreset() } else { m.oneTap() } }.help("先分析这张脸的皮肤和光线，再决定磨皮、祛斑和补光的力度；已经调过的曝光和颜色会保留")
         StrengthRow(m: m); SegmenterNotice(m: m)
+        #if QXAI
+        AICard(m: m)
+        #endif
         ForEach(m.land ? ["风景", "调色", "我的"] : ["精修", "调色", "打光", "我的"], id: \.self) { g in if (Store.builtin + m.presets).contains(where: { $0.group == g }) { Card(m: m, title: g + (g == "我的" ? "预设" : ""), open: g != "打光") { LookGrid(m: m, groups: [g], cols: 2) } } }
         Card(m: m, title: "存为预设", icon: "plus.square") { TextField("预设名称", text: $name).textFieldStyle(.roundedBorder); PartPicker(parts: $parts); Button("保存当前效果") { m.addPreset(name.trimmingCharacters(in: .whitespaces), parts); m.say("已保存预设“\(name)”", "checkmark.circle.fill"); name = "" }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || parts.isEmpty) }
         NaturalRow(m: m); Caption("悬停可以预览，点按应用，再点一下取消。选中多张照片时，会同时作用于全部选中的照片。").padding(.horizontal, 4)
@@ -106,6 +109,9 @@ struct BackgroundPanel: View { let m: AppModel
         Card(m: m, title: "更换背景", on: m.edit.bgMode != .none, reset: { m.change("bgm") { $0.bgMode = .none } }, open: true) {
             Caption("纯色底"); Swatches(colors: [0x438EDB, 0xFFFFFF, 0xD9001B, 0x2A5CAA, 0xE8E4DC, 0x8E9196], cur: m.edit.bgMode == .color ? m.edit.bgColor : RGB(-1, 0, 0)) { c in m.change("bgc", "更换底色") { $0.bgMode = .color; $0.bgColor = c } }
             HStack(spacing: 6) { Tile(title: "图片…", icon: "photo", on: m.edit.bgMode == .image) { m.pickBg(.image) }; Tile(title: "天空…", icon: "cloud.sun", on: m.edit.bgMode == .sky) { m.pickBg(.sky) }; Tile(title: "透明", icon: "checkerboard.rectangle", on: m.edit.bgMode == .clear) { m.cutout() } }
+            #if QXAI
+            Tile(title: "AI 生成天空或背景…", icon: "sparkles") { AIDesk.shared.openPaint(m) }
+            #endif
             if m.edit.bgMode == .clear { Caption("导出时选 PNG、WebP、TIFF 或 PSD 才能保留透明背景，选 JPEG 会变成白底。") }
             if m.edit.bgMode != .none { Button("还原背景") { m.change("bg0", "还原背景") { $0.bgMode = .none } }.controlSize(.small) } }
     }
