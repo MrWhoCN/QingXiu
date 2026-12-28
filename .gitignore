@@ -1,0 +1,25 @@
+# 编译产物
+.build/
+dist/
+*.dmg
+*.app
+.DS_Store
+.swiftpm/
+xcuserdata/
+
+# 照片和图库：不要提交
+*.CR2
+*.CR3
+*.NEF
+*.ARW
+*.RAF
+*.DNG
+*.HEIC
+*.HIF
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.psd
+catalog.json
