@@ -62,6 +62,9 @@ import Core
         }
         // 监看子文件夹
         let hot = Store.dir.appendingPathComponent("联机"), sub = hot.appendingPathComponent("2026_12_28"); try? FileManager.default.createDirectory(at: hot, withIntermediateDirectories: true); m.watch(hot); await nap(1.2); try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true); try? FileManager.default.copyItem(at: files[0], to: sub.appendingPathComponent("新拍." + files[0].pathExtension)); let n0 = m.items.count; t = await wait(12) { m.items.count == n0 + 1 }; ok("联机：日期子文件夹里的新照片", m.items.count == n0 + 1, String(format: "%.1f 秒", t)); m.watch(nil)
+        // 纯风景抠图会变成空白；换天空要能用、能撤销
+        var tried: Set<Bool> = []; for i in m.items.prefix(5) { m.select(i.id); _ = await wait(20) { m.engine != nil }; await nap(0.3); guard let who = m.engine?.photo.an.hasPerson, tried.insert(who).inserted else { continue }; let e = m.edit; m.cutout()
+            if who { ok("有人的照片能抠图", m.edit.bgMode == .clear); m.undoOne(); ok("撤销抠图", m.edit == e) } else { ok("风景照不会抠成空白", m.edit == e) } }
         // 导出时再点导出
         let out = Store.dir.appendingPathComponent("导出"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true); m.sel = Set(m.items.prefix(3).map(\.id)); m.exportOpts = ExportOptions(); m.exportOpts.longEdge = 1200; print("导出前任务：\(m.job) 选中 \(m.sel.count)"); m.export(out); m.export(out); m.autoWhite(); await nap(0.3); ok("小计算不影响导出进度", m.job == "导出"); _ = await wait(60) { m.job.isEmpty }; let c = ((try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []).count; ok("重复点导出只导一次", c == 3, "\(c) 个文件 提示：\(m.toast?.text ?? "无") 任务：\(m.job)")
         // 大文件夹

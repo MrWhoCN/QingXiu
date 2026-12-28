@@ -53,7 +53,9 @@ public struct Hand { public var pts: [String: V2] }
 
 public final class Analysis {
     var skyline = 0.5
-    public var hasPerson: Bool { mw > 0 }
+    /// 画面里真的有人：遮罩是空的（纯风景）不算
+    public var hasPerson: Bool { share > 0.002 }
+    var share = 0.0 // 人物占画面的比例
     public var size: CGSize                         // 分析图尺寸
     public var faces: [Face] = [], bodies: [Body] = [], hands: [Hand] = []
     public var m1 = CIImage.black, m2 = CIImage.black // (人物, 皮肤, 头发) (衣服, 天空, 0)
@@ -131,7 +133,7 @@ public final class Analysis {
             let m = GPU.rgba8(CIImage(cvPixelBuffer: pb, options: [.colorSpace: NSNull()]).fit(CGSize(width: w, height: h)), w, h, space: nil)
             for i in 0..<n { per[i] = Float(m[i * 4]) / 255 }
         }
-        person = per.map { UInt8($0 * 255) }; mw = w; mh = h
+        person = per.map { UInt8($0 * 255) }; mw = w; mh = h; share = Double(person.reduce(0) { $0 + ($1 > 127 ? 1 : 0) }) / Double(max(1, person.count))
         var Y = [Float](repeating: 0, count: n), U = Y, V = Y
         for i in 0..<n {
             let r = Float(px[i * 4]) / 255, g = Float(px[i * 4 + 1]) / 255, b = Float(px[i * 4 + 2]) / 255

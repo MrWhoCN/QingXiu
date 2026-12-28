@@ -254,7 +254,12 @@ extern "C" { namespace coreimage {
   return float4(raw>0.5?f:mix(nb.rgb,f,a),1); }
 [[stitchable]] float4 cutK(sample_t s, sample_t m){ float a=smoothstep(0.06,0.94,m.r); return float4(max(s.rgb,0.0)*a,a); }
 [[stitchable]] float4 bgAdj(sample_t s, sample_t bl, sample_t cl, sample_t m, float4 p){ float k=1.0-smoothstep(0.05,0.85,m.r); float3 b=mix(s.rgb,bl.rgb,p.x>0?1.0:0.0); b=mix(b,cl.rgb,p.y); b*=exp2(p.z*1.6); b=mix(float3(lum(b)),b,1.0+p.w); return float4(mix(s.rgb,max(b,0.0),k),1); }
-[[stitchable]] float4 skyK(sample_t s, sample_t m, sample_t be, sample_t nb){ float a=smoothstep(0.04,0.92,m.g)*(1.0-smoothstep(0.2,0.7,m.r)); float3 f=max((s.rgb-a*be.rgb)/max(1.0-a,0.2),s.rgb*0.12); f=mix(s.rgb,min(f,s.rgb),smoothstep(0.0,0.25,a)); return float4(mix(f,nb.rgb,a),1); }
+[[stitchable]] float4 skyLand(sample_t m){ float v=(1.0-saturate(m.g))*(1.0-smoothstep(0.05,0.4,m.r)); return float4(v,v,v,1); }
+[[stitchable]] float4 skyEdge(sample_t be, sample_t ld, sample_t s, sample_t l){ float e=saturate(4.0*s.r*l.r); return float4(e*smoothstep(0.70,0.90,lum(ld.rgb)/max(lum(be.rgb),1e-3)),e,0,1); }
+// 换天空：整片新天空的明暗先向现场靠拢一半（bw、nw 是很大范围的平均）；隐在雾里的山脊附近，再向原来的雾色靠拢，否则雾的边缘像在发光
+[[stitchable]] float4 skyK(sample_t s, sample_t m, sample_t be, sample_t nb, sample_t eg, sample_t ln, sample_t nl, sample_t bw, sample_t nw, sample_t ld, sample_t ne){ float a=smoothstep(0.04,0.92,m.g)*(1.0-smoothstep(0.2,0.7,m.r)); float3 f=max((s.rgb-a*be.rgb)/max(1.0-a,0.2),s.rgb*0.12); f=max(f,min(s.rgb,ld.rgb*0.85)*smoothstep(0.03,0.2,ne.r)); f=mix(s.rgb,min(f,s.rgb),smoothstep(0.0,0.25,a)); // 分离出的地面颜色不会比旁边的地面暗很多，山脊不留黑线
+  float g=clamp(sqrt(max(lum(bw.rgb),1e-3)/max(lum(nw.rgb),1e-3)),0.75,1.7), hz=eg.r/max(eg.g,1e-4)*smoothstep(0.0005,0.01,eg.g), k=hz*smoothstep(0.02,0.42,ln.r)*0.85;
+  float3 n=nb.rgb*g; float t=max(n.r,max(n.g,n.b)); if(t>0.75) n*=(0.75+0.25*(1.0-exp(-(t-0.75)/0.25)))/t; n*=mix(float3(1.0),clamp(be.rgb/max(nl.rgb*g,1e-3),0.35,3.0),k); return float4(mix(f,n,a),1); }
 
 // ---- 风景
 [[stitchable]] float4 shTint(sample_t s, float k){ float3 g=G(s.rgb); float l=lum(g), w=(1.0-smoothstep(0.05,0.6,l))*smoothstep(0.0,0.06,l); g+=k*w*float3(0.035,-0.03,0.035); return float4(Li(max(g,0.0)),1); }

@@ -230,7 +230,15 @@ public final class Engine {
     // MARK: 背景
     func background(_ inp: CIImage, _ e: Edit, _ m1: CIImage, _ m2: CIImage, _ ext: CGRect, _ long: Double) -> CIImage {
         var b = inp
-        if e.bgMode == .sky, let p = e.bgImage, let i = Engine.fill(p, ext, top: true) { let sm = Kernels.channel(m2, 1); b = Kernels.run("skyK", ext, [(b, .same), (m2.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: m1.applyingFilter("CIColorMatrix", parameters: ["inputGVector": Kernels.f4(0), "inputBVector": Kernels.f4(0)])]), .same), (Kernels.maskedBlur(b, sm, long * 0.012, b), .same), (i, .same)]) }
+        if e.bgMode == .sky, let p = e.bgImage, let i = Engine.fill(p, ext, top: true) {
+            func both(_ a: CIImage, _ c: CIImage) -> CIImage { c.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: a.applyingFilter("CIColorMatrix", parameters: ["inputGVector": Kernels.f4(0), "inputBVector": Kernels.f4(0)])]) }
+            // 大范围的平均都在小图上算好再放大：结果一样，全尺寸时快几十倍
+            let q = min(1, 1000 / long), l = long * q, se = CGRect(x: 0, y: 0, width: max(8, (ext.width * q).rounded()), height: max(8, (ext.height * q).rounded()))
+            func small(_ x: CIImage) -> CIImage { GPU.bake(q > 0.99 ? x : x.clampedToExtent().transformed(by: CGAffineTransform(scaleX: se.width / ext.width, y: se.height / ext.height), highQualityDownsample: true).cropped(to: se), se) }; func up(_ x: CIImage) -> CIImage { GPU.bake(x, se).fit(ext.size) }
+            let bs = small(b), ns = small(i), ms = small(both(m1, m2)), sm = Kernels.channel(ms, 1), r = l * 0.004, w = l * 0.05
+            // 交界处几乎没有明暗台阶，说明山脊隐在雾里；人物边缘不参与判断
+            let land = GPU.bake(Kernels.run("skyLand", se, [(ms, .same)]), se), ld = GPU.bake(Kernels.maskedBlur(bs, land, r, bs), se), near = GPU.bake(land.blur(r), se), edge = Kernels.run("skyEdge", se, [(Kernels.maskedBlur(bs, sm, r, bs), .same), (ld, .same), (sm.blur(r), .same), (near, .same)]).blur(w)
+            b = Kernels.run("skyK", ext, [(b, .same), (both(m1, m2), .same), (up(Kernels.maskedBlur(bs, sm, l * 0.012, bs)), .same), (i, .same), (up(edge), .same), (up(land.blur(w)), .same), (up(ns.blur(l * 0.04)), .same), (up(Kernels.maskedBlur(bs, sm, l * 0.2, bs)), .same), (up(ns.blur(l * 0.2)), .same), (up(ld), .same), (up(near), .same)]) }
         guard e.used(.bgBlur, .bgClean, .bgExposure, .bgSaturation) else { return b }
         // 只用背景像素做模糊，人物边缘不会发晕
         // 镜头式虚化：圆形光斑、亮点更醒目；半径大时先缩小再算，速度快且结果一致

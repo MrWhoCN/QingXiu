@@ -12,7 +12,7 @@ func save(_ i: CIImage, _ p: String) { try! GPU.ctx.writePNGRepresentation(of: i
 func parse(_ s: [String], _ en: Engine? = nil) -> Edit {
     var e = Edit()
     for kv in s { let p = kv.split(separator: "=", maxSplits: 1).map(String.init); guard p.count == 2 else { continue }
-        if let k = P(rawValue: p[0]) { e[k] = Double(p[1])! } else if p[0] == "light" { en?.applyLight(LightStyle(rawValue: p[1])!, to: &e) } else if p[0] == "bg" { e.bgMode = .color; e.bgColor = RGB(hex: UInt32(p[1], radix: 16)!) } else if p[0] == "angle" { e.crop.angle = Double(p[1])! }
+        if let k = P(rawValue: p[0]) { e[k] = Double(p[1])! } else if p[0] == "light" { en?.applyLight(LightStyle(rawValue: p[1])!, to: &e) } else if p[0] == "sky" || p[0] == "scene" { e.bgMode = p[0] == "sky" ? .sky : .image; e.bgImage = p[1] } else if p[0] == "bg" { e.bgMode = .color; e.bgColor = RGB(hex: UInt32(p[1], radix: 16)!) } else if p[0] == "angle" { e.crop.angle = Double(p[1])! }
         else if p[0].hasPrefix("f"), let c = p[0].firstIndex(of: "."), let k = P(rawValue: String(p[0][p[0].index(after: c)...])) { e.set(k, Int(p[0].dropFirst().prefix(1))!, Double(p[1])!) } else { print("未知参数", kv) } }
     return e
 }
